@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/womat/mbserver"
+	"github.com/fisaks/uhn/internal/simulator/mbserver"
 )
 
 // DeviceStateRequest is the JSON body for PATCH/GET device state.

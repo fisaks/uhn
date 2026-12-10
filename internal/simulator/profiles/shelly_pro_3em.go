@@ -6,7 +6,7 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/womat/mbserver"
+	"github.com/fisaks/uhn/internal/simulator/mbserver"
 )
 
 // Shelly Pro 3EM Modbus register layout.

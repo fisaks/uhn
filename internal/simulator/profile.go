@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/womat/mbserver"
+	"github.com/fisaks/uhn/internal/simulator/mbserver"
 )
 
 // DeviceProfile defines a simulated device behavior profile.

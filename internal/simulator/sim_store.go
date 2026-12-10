@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/womat/mbserver"
+	"github.com/fisaks/uhn/internal/simulator/mbserver"
 
 	"github.com/fisaks/uhn/internal/config"
 	"github.com/fisaks/uhn/internal/simulator/profiles"

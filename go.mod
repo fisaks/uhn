@@ -1,6 +1,6 @@
 module github.com/fisaks/uhn
 
-go 1.25.3
+go 1.27
 
 require (
 	github.com/air-verse/air v1.63.0
@@ -10,8 +10,7 @@ require (
 	github.com/goburrow/serial v0.1.0
 	github.com/vishvananda/netlink v1.3.1
 	github.com/vishvananda/netns v0.0.5
-	github.com/womat/mbserver v0.0.7
-	golang.org/x/sys v0.36.0
+	golang.org/x/sys v0.49.0
 )
 
 require (
