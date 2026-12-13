@@ -278,6 +278,7 @@ func main() {
 		sysHandler := runtime.NewSystemCommandHandler(resolvedConfig, supervisor, edgeBroker, deviceCmdHandler)
 		edgeBroker.AddOnConnectPublisher("system-config", sysHandler)
 		sysHandler.PublishConfig(ctx)
+		sysHandler.StartDebugAutoOff(ctx)
 
 		edgeBroker.StartEdgeSubscriber(ctx, sysHandler)
 

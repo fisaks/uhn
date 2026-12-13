@@ -177,6 +177,7 @@ start_dev_env() {
     UHN_MQTT_URL=tcp://localhost:1883
     UHN_EDGE_NAME=edge1
     UHN_LOG_LEVEL=debug
+    UHN_DEBUG_MAX_MINUTES=0
     UHN_PUBLIC_HOST=$(hostname -I | awk '{print $1}')
 
     echo "  Log level: $UHN_LOG_LEVEL"
@@ -200,6 +201,7 @@ start_dev_env() {
         -e UHN_MQTT_URL="$UHN_MQTT_URL" \
         -e UHN_EDGE_NAME="$UHN_EDGE_NAME" \
         -e UHN_LOG_LEVEL="$UHN_LOG_LEVEL" \
+        -e UHN_DEBUG_MAX_MINUTES="$UHN_DEBUG_MAX_MINUTES" \
         -e UHN_PUBLIC_HOST="$UHN_PUBLIC_HOST"
 
     # Pane 0: MQTT monitor

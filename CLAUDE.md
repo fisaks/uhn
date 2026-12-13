@@ -136,6 +136,7 @@ All `edge` fields are optional — env vars or defaults apply when omitted.
 - `UHN_MQTT_URL` — Overrides `edge.mqtt` (default: `tcp://localhost:1883`)
 - `UHN_LOG_LEVEL` — Overrides `edge.logLevel` (default: `info`)
 - `UHN_LOG_FORMAT` — Overrides `edge.logFormat` (default: `json`)
+- `UHN_DEBUG_MAX_MINUTES` — Debug run mode switches itself back to normal after this many minutes (default: `120`, `0` = never)
 - `UHN_RUNTIME_MODE` — Overrides `edge.runtimeMode` (default: `normal`)
 - `UHN_DEBUG_PORT` — Overrides `edge.debugPort` (default: auto from edge name hash)
 - `UHN_PUBLIC_HOST` — Overrides `edge.debugHost` (display-only host/IP for debug port, no default)

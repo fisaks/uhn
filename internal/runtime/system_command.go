@@ -3,6 +3,10 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"strconv"
+	"sync"
+	"time"
 
 	"github.com/fisaks/uhn/internal/config"
 	"github.com/fisaks/uhn/internal/logging"
@@ -36,7 +40,17 @@ type SystemCommandHandler struct {
 	debugPort     int
 	debugHost     string
 	workspacePath string
+
+	// debug auto-off: debug mode opens inspector ports, so it ends after a time limit
+	debugMu        sync.Mutex
+	debugOffTimer  *time.Timer
+	debugWarnTimer *time.Timer
 }
+
+const (
+	defaultDebugMaxMinutes = 120
+	debugWarnBeforeMinutes = 10
+)
 
 func NewSystemCommandHandler(resolvedConfig *config.ResolvedEdgeConfig, supervisor *RuntimeSupervisor, broker messaging.Broker, delegate uhn.EdgeSubscriber) *SystemCommandHandler {
 	return &SystemCommandHandler{
@@ -116,16 +130,82 @@ func (h *SystemCommandHandler) handleSetRunMode(ctx context.Context, payload jso
 		logging.Warn("Unknown run mode", "mode", p.RuntimeMode)
 		return nil
 	}
-	if p.RuntimeMode == h.runMode {
-		return nil
+	h.applyRunMode(ctx, p.RuntimeMode)
+	return nil
+}
+
+// applyRunMode switches mode, restarts the runtime and starts or clears the debug time limit.
+func (h *SystemCommandHandler) applyRunMode(ctx context.Context, mode string) {
+	h.debugMu.Lock()
+	if mode == h.runMode {
+		h.debugMu.Unlock()
+		return
 	}
-	h.runMode = p.RuntimeMode
-	h.supervisor.SetRuntimeMode(p.RuntimeMode)
-	logging.Info("Run mode changed, restarting runtime", "mode", p.RuntimeMode)
+	h.runMode = mode
+	h.updateDebugTimerLocked(ctx)
+	h.debugMu.Unlock()
+
+	h.supervisor.SetRuntimeMode(mode)
+	logging.Info("Run mode changed, restarting runtime", "mode", mode)
 	h.persistConfig()
 	h.PublishConfig(ctx)
 	h.supervisor.Restart(ctx)
-	return nil
+}
+
+// StartDebugAutoOff arms the time limit when the edge starts while persisted in debug mode.
+func (h *SystemCommandHandler) StartDebugAutoOff(ctx context.Context) {
+	h.debugMu.Lock()
+	defer h.debugMu.Unlock()
+	h.updateDebugTimerLocked(ctx)
+}
+
+// updateDebugTimerLocked must be called with debugMu held.
+func (h *SystemCommandHandler) updateDebugTimerLocked(ctx context.Context) {
+	if h.runMode != "debug" {
+		h.stopDebugTimersLocked()
+		return
+	}
+	if h.debugOffTimer != nil {
+		return
+	}
+	maxMinutes := debugMaxMinutes()
+	if maxMinutes <= 0 {
+		return
+	}
+	logging.Warn("Debug mode is on (inspector port open), switching off automatically", "minutes", maxMinutes)
+	if maxMinutes > debugWarnBeforeMinutes {
+		h.debugWarnTimer = time.AfterFunc(time.Duration(maxMinutes-debugWarnBeforeMinutes)*time.Minute, func() {
+			logging.Warn("Debug mode switches off soon", "minutes", debugWarnBeforeMinutes)
+		})
+	}
+	h.debugOffTimer = time.AfterFunc(time.Duration(maxMinutes)*time.Minute, func() {
+		logging.Warn("Debug mode time limit reached, switching to normal mode")
+		h.applyRunMode(ctx, "normal")
+	})
+}
+
+func (h *SystemCommandHandler) stopDebugTimersLocked() {
+	if h.debugOffTimer != nil {
+		h.debugOffTimer.Stop()
+		h.debugOffTimer = nil
+	}
+	if h.debugWarnTimer != nil {
+		h.debugWarnTimer.Stop()
+		h.debugWarnTimer = nil
+	}
+}
+
+// debugMaxMinutes reads UHN_DEBUG_MAX_MINUTES (default 120, 0 = never switch off).
+func debugMaxMinutes() int {
+	raw := os.Getenv("UHN_DEBUG_MAX_MINUTES")
+	if raw == "" {
+		return defaultDebugMaxMinutes
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return defaultDebugMaxMinutes
+	}
+	return v
 }
 
 func (h *SystemCommandHandler) handleSetDebugPort(ctx context.Context, payload json.RawMessage) error {
