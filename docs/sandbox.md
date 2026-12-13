@@ -224,6 +224,8 @@ Edge auto-port is deterministic: `edge1` → 9290. Configurable via the system U
 
 Validation is enforced in the UI, master backend, edge config, and edge runtime command handler.
 
+Debug mode ends by itself after `UHN_DEBUG_MAX_MINUTES` (default 120, `0` = never). The master and each edge keep their own timer; the edge switches itself back to normal mode without any message from the master.
+
 #### Debug mode in Docker (production)
 
 In development, debug mode uses `pnpm tsx --inspect` on TypeScript source files. In production Docker images, `tsx` is not available (dev-only dependency). The runtime detects this by checking if `.ts` source files exist:
