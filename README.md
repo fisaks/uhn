@@ -177,7 +177,7 @@ To tail messages
 
 To see the base64 binary data as bits `echo AQ== | base64 -d | od -An -t u1`
 
-make build-uhn-tools
+make build-uhn-tools   # builds into bin/ and copies the tools to /usr/lib/uhn (sudo; must be a real directory, not a symlink)
 
 ./bin/uhn-monitor
 

@@ -308,6 +308,13 @@ The sandbox runtime and supervisor are exposed via **explicit bind-mounted execu
 
 This keeps execution paths explicit and auditable.
 
+The tools directory (`UHN_SANDBOX_PATH`, default `/usr/lib/uhn`) is bind-mounted onto
+`/usr/lib/uhn` inside the sandbox root, and `uhn-sandboxd` is exec'd from there. It must be a
+**real directory** that holds the tool binaries. If it is a symlink (for example to a build
+directory), the mount lands outside the sandbox root and the exec fails with "no such file or
+directory"; `uhn-sandbox-setup` refuses to start in that case. On a dev machine
+`make build-uhn-tools` builds into `bin/` and copies the tools to `/usr/lib/uhn` with `sudo`.
+
 ---
 
 ### pnpm and Development Mode
