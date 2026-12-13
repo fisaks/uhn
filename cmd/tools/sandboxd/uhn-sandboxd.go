@@ -35,6 +35,10 @@ func main() {
 
 // The config file is bind-mounted into the sandbox root by uhn-sandbox-setup. When it
 // is missing we log what the sandbox actually sees, since the host side cannot show it.
+//
+// TEMPORARY: debugging aid for the intermittent "no sandbox/current after container
+// restart" failure (see todo-sandbox-mount-root-cause-plan). Remove, or trim back to a
+// short listing, once the root cause is found and fixed.
 func logConfigLoadDiagnostics(configPath string) {
 	dir := filepath.Dir(configPath)
 	entries, err := os.ReadDir(dir)
@@ -48,13 +52,35 @@ func logConfigLoadDiagnostics(configPath string) {
 		util.Error("uhn-sandboxd", "diagnostics: %s contains %v", dir, names)
 	}
 
+	if root, err := os.Readlink("/proc/self/root"); err != nil {
+		util.Error("uhn-sandboxd", "diagnostics: cannot readlink /proc/self/root: %v", err)
+	} else {
+		util.Error("uhn-sandboxd", "diagnostics: root=%s pid=%d", root, os.Getpid())
+	}
+	for _, d := range []string{"/", "/uhn-workspace"} {
+		if entries, err := os.ReadDir(d); err != nil {
+			util.Error("uhn-sandboxd", "diagnostics: cannot list %s: %v", d, err)
+		} else {
+			names := make([]string, 0, len(entries))
+			for _, e := range entries {
+				names = append(names, e.Name())
+			}
+			util.Error("uhn-sandboxd", "diagnostics: %s contains %v", d, names)
+		}
+	}
+	if st, err := os.Stat(configPath); err != nil {
+		util.Error("uhn-sandboxd", "diagnostics: stat %s: %v", configPath, err)
+	} else {
+		util.Error("uhn-sandboxd", "diagnostics: stat %s: size=%d mode=%v", configPath, st.Size(), st.Mode())
+	}
+
 	mountInfo, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		util.Error("uhn-sandboxd", "diagnostics: cannot read mountinfo: %v", err)
 		return
 	}
 	for _, line := range strings.Split(string(mountInfo), "\n") {
-		if strings.Contains(line, "uhn") {
+		if line != "" {
 			util.Error("uhn-sandboxd", "diagnostics: mount %s", line)
 		}
 	}

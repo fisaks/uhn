@@ -60,3 +60,6 @@ build-uhn-tools:
 	go build -o bin/uhn-sandbox-setup ./cmd/tools/sandbox-setup/uhn-sandbox-setup.go
 	sudo chown root:root bin/uhn-sandbox-setup
 	sudo chmod 4755 bin/uhn-sandbox-setup
+	sudo mkdir -p /usr/lib/uhn
+	sudo cp -f bin/uhnctl bin/uhn-monitor bin/uhn-sandboxd bin/uhn-sandbox-launch /usr/lib/uhn/
+	sudo cp -f --preserve=mode bin/uhn-sandbox-setup /usr/lib/uhn/

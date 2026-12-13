@@ -25,6 +25,16 @@ const (
 	sandboxBaseRootDir = "/tmp/uhn-sandbox"
 )
 
+// unshare(CLONE_NEWNS) and unshare(CLONE_NEWNET) only change the namespaces of the calling
+// OS thread. Without pinning, the Go scheduler can move the main goroutine to another
+// thread that is still in the host namespaces: mounts then leak into the host mount
+// namespace, and the final exec can run on a thread that sees the host mounts instead of
+// the sandbox ones (no /uhn-workspace/sandbox/current). init() runs on the main thread,
+// so pinning here keeps the whole setup sequence plus the exec on one thread.
+func init() {
+	runtime.LockOSThread()
+}
+
 /**
 * UHN sandbox guarantees:
 * - No host filesystem writes
@@ -301,7 +311,35 @@ func bringUpLoopback() {
 	}
 }
 
+// Logs what the sandbox root contains right before chroot, so a later "config not found"
+// in sandboxd can be compared with what setup actually built.
+//
+// TEMPORARY: debugging aid for the intermittent "no sandbox/current after container
+// restart" failure (see todo-sandbox-mount-root-cause-plan). Remove this function and
+// its call in enterSandboxRoot once the root cause is found and fixed.
+func logSandboxRootState(root string) {
+	if fi, err := os.Lstat(root + "/usr/lib/uhn"); err != nil {
+		util.Info("uhn-sandbox-setup", "root state: lstat %s/usr/lib/uhn: %v", root, err)
+	} else if fi.Mode()&os.ModeSymlink != 0 {
+		target, _ := os.Readlink(root + "/usr/lib/uhn")
+		util.Info("uhn-sandbox-setup", "root state: %s/usr/lib/uhn is a SYMLINK -> %s", root, target)
+	}
+	for _, d := range []string{root, root + "/usr/lib/uhn", root + "/uhn-workspace", root + "/uhn-workspace/sandbox/current"} {
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			util.Info("uhn-sandbox-setup", "root state: cannot list %s: %v", d, err)
+			continue
+		}
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		util.Info("uhn-sandbox-setup", "root state: %s contains %v", d, names)
+	}
+}
+
 func enterSandboxRoot(root string) {
+	logSandboxRootState(root)
 	if err := syscall.Chroot(root); err != nil {
 		util.Fatal("uhn-sandbox-setup", "chroot failed %v", err)
 	}
@@ -319,6 +357,14 @@ func mountSandboxFilesystem(root string, paths SandboxHostPaths) {
 	bindIfExists("/lib64", root+"/lib64", true)
 	bind("/usr/bin", root+"/usr/bin", true)
 	bind("/usr/lib", root+"/usr/lib", true)
+
+	// The tools mount below needs a real directory as target. A symlink here (e.g. to a
+	// build dir) makes the mount land outside the root, and the exec of sandboxd then fails
+	// with a misleading "no such file or directory".
+	if fi, err := os.Lstat(root + "/usr/lib/uhn"); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		util.Fatal("uhn-sandbox-setup",
+			"/usr/lib/uhn is a symlink; it must be a real directory holding the sandbox tools (copy them instead of linking)")
+	}
 
 	// host-provided mounts (overlay on top of system mounts)
 	bind(paths.Runtime, root+"/uhn-runtime", true)
@@ -526,7 +572,38 @@ func initSandboxRoot(root string) {
 	}
 }
 
+// Removes the directory skeletons left by earlier setup processes (one per start, never
+// cleaned up otherwise). Only empty directories are removed (os.Remove, never RemoveAll),
+// so anything still mounted or non-empty is left alone.
+func removeStaleSandboxRoots() {
+	entries, err := os.ReadDir(sandboxBaseRootDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || !e.IsDir() {
+			continue
+		}
+		if err := syscall.Kill(pid, 0); err == nil || err == syscall.EPERM {
+			continue // process still alive, root in use
+		}
+		root := filepath.Join(sandboxBaseRootDir, e.Name())
+		var dirs []string
+		filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				dirs = append(dirs, path)
+			}
+			return nil
+		})
+		for i := len(dirs) - 1; i >= 0; i-- {
+			os.Remove(dirs[i])
+		}
+	}
+}
+
 func createSandboxRootDir() string {
+	removeStaleSandboxRoots()
 	id := strconv.Itoa(os.Getpid())
 	root := filepath.Join(sandboxBaseRootDir, id)
 
