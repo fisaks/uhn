@@ -19,7 +19,16 @@ print_usage() {
     echo "  config/devserver-{profile}.conf       Simulator flags"
 }
 
+ensure_sandbox_user() {
+    # The rule runtime sandbox runs as this fixed uid (see sandbox-setup).
+    if ! id uhn-sandbox >/dev/null 2>&1; then
+        echo "Creating sandbox user uhn-sandbox (sudo)..."
+        sudo adduser --system --no-create-home --group uhn-sandbox || exit 1
+    fi
+}
+
 start_dev_env() {
+    ensure_sandbox_user
     local debug="${1:-false}"
     local profile="${2:-dev}"
 

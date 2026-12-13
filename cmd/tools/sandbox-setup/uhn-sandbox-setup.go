@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	cgroupPath         = "/sys/fs/cgroup/uhn-runtime"
 	sandboxBaseRootDir = "/tmp/uhn-sandbox"
 )
 
@@ -56,9 +55,9 @@ func main() {
 		util.Fatal("uhn-sandbox-setup", "Failed to load sandbox config: %v", err)
 	}
 
-	setupCgroup(cfg.Limits)
+	setupCgroup(config.CgroupDir(cfg.CgroupName), cfg.Limits)
 
-	uid, gid := checkRunAsUser(cfg.RunAsUser)
+	uid, gid := checkSandboxUser()
 
 	pidCh := make(chan int, 1)
 	if cfg.Network == config.NetworkDebugAttach {
@@ -262,8 +261,8 @@ func handleDebugConn(
 	_, _ = io.Copy(hostConn, sandboxConn)
 }
 
-func writeCgroupFile(name, value string) {
-	path := filepath.Join(cgroupPath, name)
+func writeCgroupFile(dir, name, value string) {
+	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte(value), 0644); err != nil {
 		util.Fatal("uhn-sandbox-setup", "failed to write "+path+" %v", err)
 	}
@@ -428,37 +427,52 @@ func loadHostSandboxPaths() SandboxHostPaths {
 	return paths
 }
 
-func checkRunAsUser(runAsUser string) (int, int) {
-	u, err := user.Lookup(runAsUser)
+// checkSandboxUser resolves the fixed sandbox account. The binary is setuid root, so
+// os.Getuid() is the calling supervisor: the sandbox must never run as root or as the caller.
+func checkSandboxUser() (int, int) {
+	name := config.SandboxUser
+	u, err := user.Lookup(name)
 	if err != nil {
-		util.Fatal("uhn-sandbox-setup", "failed to lookup user %s: %v", runAsUser, err)
+		util.Fatal("uhn-sandbox-setup", "sandbox user %q not found (create it: sudo adduser --system --no-create-home --group %s): %v", name, name, err)
 	}
 
 	uid, err := strconv.Atoi(u.Uid)
 	if err != nil {
-		util.Fatal("uhn-sandbox-setup", "invalid uid %q for user %s: %v", u.Uid, runAsUser, err)
+		util.Fatal("uhn-sandbox-setup", "invalid uid %q for user %s: %v", u.Uid, name, err)
 	}
 	gid, err := strconv.Atoi(u.Gid)
 	if err != nil {
-		util.Fatal("uhn-sandbox-setup", "invalid gid %q for user %s: %v", u.Gid, runAsUser, err)
+		util.Fatal("uhn-sandbox-setup", "invalid gid %q for user %s: %v", u.Gid, name, err)
+	}
+	if uid == 0 || gid == 0 {
+		util.Fatal("uhn-sandbox-setup", "sandbox user %s must not be root", name)
+	}
+	if uid == os.Getuid() {
+		util.Fatal("uhn-sandbox-setup", "sandbox user %s has the same uid as the caller (%d)", name, uid)
 	}
 	return uid, gid
 }
 
-func setupCgroup(limits *config.Limits) {
-	if err := os.MkdirAll(cgroupPath, 0755); err != nil {
+func setupCgroup(dir string, limits *config.Limits) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		util.Fatal("uhn-sandbox-setup", "failed to create cgroup directory %v", err)
 	}
 
 	if limits != nil && limits.MemoryBytes > 0 {
-		writeCgroupFile("memory.max", strconv.FormatInt(limits.MemoryBytes, 10))
+		writeCgroupFile(dir, "memory.max", strconv.FormatInt(limits.MemoryBytes, 10))
 	}
 
 	if limits != nil && limits.MaxPids > 0 {
-		writeCgroupFile("pids.max", strconv.FormatInt(limits.MaxPids, 10))
+		writeCgroupFile(dir, "pids.max", strconv.FormatInt(limits.MaxPids, 10))
 	}
 
-	writeCgroupFile("cgroup.procs", strconv.Itoa(os.Getpid()))
+	// Setup is a setuid-root binary, so the real uid is the supervisor's. Once the sandbox
+	// runs as another uid the supervisor cannot kill(2) it; let it write cgroup.kill instead.
+	if err := os.Chown(filepath.Join(dir, "cgroup.kill"), os.Getuid(), -1); err != nil {
+		util.Fatal("uhn-sandbox-setup", "failed to chown cgroup.kill %v", err)
+	}
+
+	writeCgroupFile(dir, "cgroup.procs", strconv.Itoa(os.Getpid()))
 }
 
 func dropPrivileges(uid, gid int) {

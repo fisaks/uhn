@@ -102,7 +102,9 @@ device nodes.
 
 ### Privilege Isolation
 
-- The sandbox runtime executes as a **non-root user**
+- The sandbox runtime executes as the fixed, dedicated user **`uhn-sandbox`** (no login, no home, owns nothing)
+- The user is not configurable. `uhn-sandbox-setup` is setuid root, so `os.Getuid()` is the calling supervisor; setup refuses to start if `uhn-sandbox` is missing, is uid/gid 0 or has the same uid as the caller
+- Because the uid differs from the supervisor's (uhn-master / edge), the sandbox cannot read `/proc/<supervisor>/environ`, walk out through `/proc/<supervisor>/root` or signal the supervisor
 - All supplementary groups are dropped
 - Privileges are permanently dropped via `setuid` / `setgid`
 - `PR_SET_NO_NEW_PRIVS` is enforced
@@ -119,6 +121,12 @@ The sandbox uses **cgroups v2** to enforce:
 - Memory limits (`memory.max`)
 - Process count limits (`pids.max`)
 
+Each runtime gets its own cgroup, `/sys/fs/cgroup/uhn-runtime-<cgroupName>` (for example `master`, `edge1`), so runtimes do not share limits. `cgroupName` is part of the sandbox config (`^[a-z0-9][a-z0-9-]{0,31}$`). Empty cgroup directories are left behind after a stop and reused by name.
+
+#### Stopping a sandbox
+
+The supervisor cannot `kill()` the sandbox (different uid, `EPERM`). Instead setup chowns the cgroup's `cgroup.kill` to the caller's real uid, and the supervisor stops the sandbox by writing `1` to it (needs kernel 5.14+). `uhn-sandbox-launch` does this 3 s after it forwards a stop signal and after the sandbox exits; the supervisors also do it when cleaning up an orphaned sandbox.
+
 This prevents:
 
 - fork bombs
@@ -131,7 +139,7 @@ This prevents:
 
 - The sandbox does **not** use PID namespaces
 - Processes may observe numeric host PIDs via `/proc`
-- The runtime cannot signal, trace, or interfere with host processes
+- The runtime runs as another uid than the supervisor, so it cannot signal, trace or read the `/proc` entries of the supervisor
 
 PID visibility is informational only and does not grant authority.
 
@@ -452,7 +460,13 @@ In Docker, the runtime image is a stripped-down copy without the full monorepo s
 
 ### Container user
 
-The container starts as root (needed for cgroup setup), then drops to the `uhn` user via `su`. The sandbox-setup binary has the setuid bit (`chmod u+s`) so it can escalate back to root for namespace/cgroup operations, then permanently drops privileges to `uhn` before exec'ing sandboxd.
+The container starts as root (needed for cgroup setup), then drops to the `uhn` user via `su`. The sandbox-setup binary has the setuid bit (`chmod u+s`) so it can escalate back to root for namespace/cgroup operations, then permanently drops privileges to the separate `uhn-sandbox` user before exec'ing sandboxd. Both Dockerfiles create that user (`adduser -S`).
+
+Files the sandbox reads must be world-readable, since it runs as another uid: `/uhn-runtime`, `/uhn-node`, `blueprint/active`, `blueprint/node_modules` and `sandbox/current/uhn-sandbox.json` (written 0644 by the launcher).
+
+### Development machine
+
+Create the user once: `sudo adduser --system --no-create-home --group uhn-sandbox`. Both devserver scripts (go-uhn and uxp) do this if it is missing. Then `make build-uhn-tools` to install the setuid setup binary.
 
 ---
 

@@ -4,11 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,11 +20,11 @@ import (
 )
 
 const (
-	readyTimeout       = 20 * time.Second
-	initialBackoff     = 500 * time.Millisecond
-	maxBackoff         = 30 * time.Second
+	readyTimeout        = 20 * time.Second
+	initialBackoff      = 500 * time.Millisecond
+	maxBackoff          = 30 * time.Second
 	shutdownGracePeriod = 5 * time.Second
-	pidFileName        = "rule-runtime.pid"
+	pidFileName         = "rule-runtime.pid"
 )
 
 // RuntimeSupervisor manages the lifecycle of a sandboxed rule-runtime process.
@@ -40,10 +38,10 @@ type RuntimeSupervisor struct {
 	debugPort       int
 	tz              string
 	sandboxMemoryMB int
-	process       *exec.Cmd
-	stdin         io.WriteCloser // kept open for IPC commands to the rule runtime
-	running       bool
-	runID         int
+	process         *exec.Cmd
+	stdin           io.WriteCloser // kept open for IPC commands to the rule runtime
+	running         bool
+	runID           int
 	restartAttempts int
 	mu              sync.Mutex
 	ipcBridge       *IPCBridge
@@ -303,11 +301,6 @@ func (s *RuntimeSupervisor) watchForRestart(ctx context.Context, cmd *exec.Cmd, 
 
 // buildSandboxConfig determines the runtime mode and constructs the SandboxConfig.
 func (s *RuntimeSupervisor) buildSandboxConfig() (*config.SandboxConfig, error) {
-	currentUser, err := user.Current()
-	if err != nil {
-		return nil, fmt.Errorf("get current user: %w", err)
-	}
-
 	mode := s.detectMode()
 	logging.Info("Rule runtime mode detected", "mode", mode)
 
@@ -318,11 +311,11 @@ func (s *RuntimeSupervisor) buildSandboxConfig() (*config.SandboxConfig, error) 
 	//   cp -r ~/.cache/node/corepack ~/.nvm/versions/node/v22.11.0/.corepack-cache
 	memoryBytes := int64(s.sandboxMemoryMB) * 1024 * 1024
 	cfg := &config.SandboxConfig{
-		Cwd:       "/uhn-runtime/packages/uhn-rule-runtime",
-		Env:       []string{"PATH=/uhn-node/bin:/usr/bin:/bin", "HOME=/tmp", "TZ=" + s.tz, "COREPACK_HOME=/uhn-node/.corepack-cache"},
-		Limits:    &config.Limits{MemoryBytes: memoryBytes, MaxPids: 254},
-		RunAsUser: currentUser.Username,
-		Network:   config.NetworkLoopback,
+		Cwd:        "/uhn-runtime/packages/uhn-rule-runtime",
+		Env:        []string{"PATH=/uhn-node/bin:/usr/bin:/bin", "HOME=/tmp", "TZ=" + s.tz, "COREPACK_HOME=/uhn-node/.corepack-cache"},
+		Limits:     &config.Limits{MemoryBytes: memoryBytes, MaxPids: 254},
+		CgroupName: s.edgeName,
+		Network:    config.NetworkLoopback,
 	}
 
 	blueprintPath := "/uhn-workspace/blueprint/active"
@@ -458,6 +451,10 @@ func (s *RuntimeSupervisor) removePIDFile() {
 }
 
 func (s *RuntimeSupervisor) killOrphan() {
+	// Also covers a sandbox left behind after its launcher died (pid file already stale).
+	if err := config.KillCgroup(s.edgeName); err != nil {
+		logging.Warn("Failed to kill runtime cgroup", "error", err)
+	}
 	pidPath := filepath.Join(s.workspacePath, pidFileName)
 	data, err := os.ReadFile(pidPath)
 	if err != nil {
@@ -500,4 +497,3 @@ func (s *RuntimeSupervisor) HasActiveBlueprint() bool {
 	}
 	return true
 }
-

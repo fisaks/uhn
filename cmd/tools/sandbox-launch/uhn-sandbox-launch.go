@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/fisaks/uhn/internal/config"
 	"github.com/fisaks/uhn/internal/util"
@@ -45,11 +46,16 @@ func main() {
 			if cmd.Process != nil {
 				_ = cmd.Process.Signal(sig)
 			}
+			// The sandbox may run as another uid, so the signal can be denied. Kill the
+			// cgroup after sandboxd's own grace period as the guaranteed stop.
+			time.AfterFunc(3*time.Second, func() { _ = config.KillCgroup(cfg.CgroupName) })
 		}
 	}()
 
 	err = cmd.Wait()
 	signal.Stop(sigCh)
+	// Nothing may outlive its launcher (stragglers reparented after setup exits).
+	_ = config.KillCgroup(cfg.CgroupName)
 
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
